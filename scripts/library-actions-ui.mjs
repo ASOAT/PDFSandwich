@@ -69,6 +69,7 @@ try {
   },profile);
   await row(second.title).dblclick();await page.getByRole('textbox',{name:'当前页码'}).waitFor();
   let reading=await call('state');const draftPath=path.join(profile,'documents',reading.doc.id,'draft.json');
+  await call('closeDocument');
   const draft=JSON.parse(await fs.readFile(draftPath,'utf8'));draft.translations={0:{path:path.join(sourceFolder,'translated-page.pdf'),status:'ready',qualityVersion:7}};
   await fs.writeFile(draftPath,JSON.stringify(draft));await call('libraryOpen',{id:second.id});
   const note=await call('notesForDocument',{documentId:second.id}),noteBefore=await call('notesGet',{id:note.id});

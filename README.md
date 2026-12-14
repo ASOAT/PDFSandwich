@@ -2,13 +2,13 @@
 
 Windows 中英对照 PDF 阅读与批注工具。默认使用免费的本地 HY-MT 专用英译中模型，提供成对的艺术明暗主题、文献库和实时 Markdown 笔记。
 
-[下载 v0.6.15](https://github.com/ASOAT/PDFSandwich/releases/tag/v0.6.15) · [产品介绍](https://asoat.github.io/PDFSandwich/) · [反馈问题](https://github.com/ASOAT/PDFSandwich/issues)
+[下载 v0.6.16](https://github.com/ASOAT/PDFSandwich/releases/tag/v0.6.16) · [产品介绍](https://asoat.github.io/PDFSandwich/) · [反馈问题](https://github.com/ASOAT/PDFSandwich/issues)
 
 ![PDFSandwich 中英对照阅读界面](docs/reader-light.png)
 
 ## 使用
 
-从 [GitHub Release](https://github.com/ASOAT/PDFSandwich/releases/latest) 下载 `PDFSandwich-Setup-0.6.15.exe`，适用于 Windows 10 / 11 x64。
+从 [GitHub Release](https://github.com/ASOAT/PDFSandwich/releases/latest) 下载 `PDFSandwich-Setup-0.6.16.exe`，适用于 Windows 10 / 11 x64。
 安装版不需要安装 Python、Node.js 或配置 API Key。当前安装包未签名，发布页附 SHA-256 校验文件、完整源码包和原创示例 PDF。
 
 软件内检查更新后，可查看下载、保存阅读数据、安装文件和重新启动的进度。安装完成自动恢复上次阅读文档；保存取消或失败时保留已下载的更新，处理后可重试。
@@ -26,7 +26,11 @@ Windows 中英对照 PDF 阅读与批注工具。默认使用免费的本地 HY-
 
 在 PDFSandwich 顶部选择“Zotero”，启动 Zotero 并在其设置 → 高级开启“允许此计算机上的其他应用程序与 Zotero 通信”，即可读取个人和群组文库、分类、标签及元数据。搜索后打开本地 PDF 附件，Ctrl+S 将批注写回 Zotero 原文件，备份保存在 PDFSandwich 用户数据目录。
 
-从 [Release](https://github.com/ASOAT/PDFSandwich/releases/latest) 下载 PDFSandwich-Zotero-0.6.15.xpi，在 Zotero“工具 → 插件 → 从文件安装插件”中安装。右键 PDF 附件或论文条目，选择“用 PDFSandwich 打开”。一个条目包含多个 PDF 时，右键具体附件可指定打开哪份。
+浏览文库无需插件。要从 Zotero 右键打开，请下载 [PDFSandwich-Zotero-0.6.16.xpi](https://github.com/ASOAT/PDFSandwich/releases/download/v0.6.16/PDFSandwich-Zotero-0.6.16.xpi)，在 Zotero“工具 → 插件 → 齿轮 → 从文件安装插件”中选择该文件。旧版 0.6.15 安装失败的用户需手动安装一次新版。之后右键论文或 PDF 附件，选择“用 PDFSandwich 打开”。多个 PDF 可右键指定附件。
+
+返回 Zotero 页签时保留搜索词、分类和排序。PDFSandwich 检查文库版本，未变化时直接复用目录。新增、修改或删除条目后，再次进入文库会自动更新列表。点“刷新”可立即重新读取。旧版接口未提供版本号时，需手动刷新。
+
+支持实例标识和版本号时，应用把标题、作者、年份、附件名、标签、分类和条目标识缓存在 `%APPDATA%/pdfsandwich/zotero-catalogs`，按 Zotero 实例和文库分开。退出 PDFSandwich 后可删除此目录。再次打开附件时仍向 Zotero 确认文件位置。
 
 Zotero 文献的中文译文和翻译记忆随阅读会话清理，每次重开重新翻译。阅读位置、批注草稿和关联 Markdown 笔记持续保存。已启用的自动保存译文设置对 Zotero 阅读会话不生效。Zotero 内置批注保存在数据库中，需在 Zotero 导出至 PDF 后供外部阅读器读取。详情见 [插件说明](zotero-plugin/README.md)。
 
@@ -42,7 +46,7 @@ Zotero 文献的中文译文和翻译记忆随阅读会话清理，每次重开�
 - 支持新建、搜索、重命名、分类和回收站删除。编辑停顿后自动保存；外部改动会重新载入或合并追加内容。重叠冲突保留双方文本和恢复副本，要求选择，不会直接覆盖外部手写内容。
 - 历史快照保留在笔记目录 `.pdfsandwich/history/`，冲突副本位于 `.pdfsandwich/conflicts/`。切换目录时可勾选复制迁移，原目录保留，同名冲突会停止。请备份笔记和附件；Obsidian 模式下两者可能位于 Vault 的不同目录。复制迁移时会携带引用的图片并调整相对路径。
 
-可选 [PDFSandwich Companion 插件](https://github.com/ASOAT/PDFSandwich/releases/download/v0.6.15/PDFSandwich-Obsidian-0.6.15.zip) 提供 Obsidian 内的目录设置、打开关联 PDF 和笔记定位。将压缩包中的 `pdfsandwich-companion` 放到 Vault 的 `.obsidian/plugins/`，重启 Obsidian 后在第三方插件中启用。未上架 Obsidian 社区插件市场；详情见 [插件说明](obsidian-plugin/README.md)。PDFSandwich 中设置的 Vault 子目录和插件共享同一份配置。Obsidian 自身的编辑器仍使用其原生实时预览设置。
+可选 [PDFSandwich Companion 插件](https://github.com/ASOAT/PDFSandwich/releases/download/v0.6.16/PDFSandwich-Obsidian-0.6.16.zip) 提供 Obsidian 内的目录设置、打开关联 PDF 和笔记定位。将压缩包中的 `pdfsandwich-companion` 放到 Vault 的 `.obsidian/plugins/`，重启 Obsidian 后在第三方插件中启用。未上架 Obsidian 社区插件市场；详情见 [插件说明](obsidian-plugin/README.md)。PDFSandwich 中设置的 Vault 子目录和插件共享同一份配置。Obsidian 自身的编辑器仍使用其原生实时预览设置。
 
 ## 文献库
 
@@ -50,6 +54,7 @@ Zotero 文献的中文译文和翻译记忆随阅读会话清理，每次重开�
 - 文献右键提供打开、查看库内位置、查看初始来源位置、移出管理记录、移至分类、打开关联笔记、检索元数据与复制 BibTeX。
 - 按 DOI、arXiv ID 或标题检索 Crossref / arXiv / DataCite / OpenAlex，预览结果并选择应用字段。仅发送输入的标识或检索文字，不上传整份 PDF；检索需联网，匹配不保证准确。
 - 默认目录为 `Library`。已有默认中文目录在目标不存在时迁移并更新索引；自定义位置保留。目标同名目录已存在时不合并或覆盖。
+- 本地和 Zotero 文库都支持折叠。点文件夹左侧箭头收起子分类，点文件夹名称筛选文献，点“分类”旁的双箭头全部折叠或展开。各文库分别记住折叠状态。收起父分类时，当前子分类筛选仍然有效。
 - 左侧建立分类和子分类，中间浏览、搜索和排序，右侧编辑标题、作者、年份、标签和文献备注。同一份 PDF 可属于多个分类；支持批量添加分类和标签。分类右侧的文件夹加号可直接新建子分类；右键“移至分类”按层级展开，通过“移至此分类”也可移入父分类。
 - 导入复制到 `软件文件夹/Library/文献编号/原文件名.pdf`。每份文献有独立子文件夹，同名 PDF 不互相覆盖；从同一路径重复导入复用已有条目。
 - 点击左下角“文献库存储位置”可查看实际目录或选择其他可写目录。更改位置仅影响后续导入；旧文献、译文与批注保持原位并继续列在库中。选择目录时会验证创建文件夹、写入和重命名权限。
@@ -154,8 +159,8 @@ node scripts/library-actions-ui.mjs
 node scripts/research-ui.mjs
 node scripts/live-notes-ui.mjs
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installer-library-test.ps1
-# 先构建 0.6.15，并保留 release/0.5.0 的原安装包和 blockmap：
-$env:PDFSANDWICH_PREVIOUS_VERSION='0.5.0'
+# 先构建 0.6.16，并保留 release/0.6.15 的原安装包和 blockmap：
+$env:PDFSANDWICH_PREVIOUS_VERSION='0.6.15'
 node scripts/update-transfer-test.cjs
 # 设置 PDFSANDWICH_PRIORITY_PDF 为至少 26 页的测试 PDF 后：
 node scripts/priority-smoke.mjs
@@ -173,7 +178,7 @@ UI 测试只修改测试 PDF 的副本，测试数据与缓存不提交。发布
 .venv/Scripts/python.exe scripts/create-icon.py
 npm run build:backend
 npm run build:licenses
-npm run dist -- '--config.directories.output=release/0.6.15'
+npm run dist -- '--config.directories.output=release/0.6.16'
 .venv/Scripts/python.exe scripts/package-plugin.py
 # 提交完整版本后生成匹配源码包：
 .venv/Scripts/python.exe scripts/source-bundle.py
@@ -183,7 +188,7 @@ npm run dist -- '--config.directories.output=release/0.6.15'
 构建会核验并应用 BabelDOC 0.6.2 的两处导入替换：用经等价测试的轻量运算完成字形聚类和灰度相似度检查，避免首次排版加载不需要的大型计算库。
 构建输出在 `release/`，不提交二进制文件、模型、密钥或文档缓存。
 可运行 `npm run clean:releases` 预览本机旧构建，再运行 `npm run clean:releases -- -Apply` 清理。工具保留当前版本，拒绝清理正在运行或包含链接的目录，跳过包含 PDF 或文献库的目录；不会删除 GitHub Release、模型或用户资料。
-Release 的 `PDFSandwich-0.6.15-source.zip` 同时提供项目构建脚本及所封装 AGPL 依赖的对应源代码；模型与 llama.cpp 运行时另行下载，不封装在安装包中。
+Release 的 `PDFSandwich-0.6.16-source.zip` 同时提供项目构建脚本及所封装 AGPL 依赖的对应源代码；模型与 llama.cpp 运行时另行下载，不封装在安装包中。
 
 ## 设计与验证
 

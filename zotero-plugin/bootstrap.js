@@ -13,12 +13,16 @@ async function openAttachment(items) {
     if (!Zotero.Prefs.get('httpServer.localAPI.enabled')) {
       throw new Error('请先在 Zotero 设置 → 高级中开启“允许此计算机上的其他应用程序与 Zotero 通信”。');
     }
-    let attachment = items[0];
-    if (!attachment.isPDFAttachment()) {
-      const attachments = await attachment.getBestAttachments();
-      attachment = attachments.find(item => item.isPDFAttachment());
+    const selected = items[0];
+    const candidates = selected.isPDFAttachment() ? [selected] : await selected.getBestAttachments();
+    let attachment;
+    for (const candidate of candidates) {
+      if (candidate.isPDFAttachment() && await candidate.getFilePathAsync()) {
+        attachment = candidate;
+        break;
+      }
     }
-    if (!attachment || !await attachment.getFilePathAsync()) {
+    if (!attachment) {
       throw new Error('此条目没有已下载的 PDF。请先在 Zotero 中下载附件，再重试。');
     }
     let library = 'users/0';
@@ -27,7 +31,9 @@ async function openAttachment(items) {
       if (!group) throw new Error('此文库不支持外部打开。');
       library = 'groups/' + group.id;
     }
-    Zotero.launchURL('pdfsandwich://zotero/' + library + '/' + attachment.key);
+    const server = Zotero.Server?.LocalAPI?.getServerID?.();
+    const query = server ? '?server=' + encodeURIComponent(server) : '';
+    await Zotero.launchURL('pdfsandwich://zotero/' + library + '/' + attachment.key + query);
   } catch (error) {
     Zotero.logError(error);
     Zotero.alert(Zotero.getMainWindow(), 'PDFSandwich', error.message + '\n请确认已安装并启动过 PDFSandwich。');
@@ -41,7 +47,6 @@ function addWindow(window) {
     windowMenus.set(window, null);
     return;
   }
-  if (Zotero.MenuManager?.registerMenu) return;
   const popup = window.document.getElementById('zotero-itemmenu');
   if (!popup) return;
   const item = window.document.createXULElement('menuitem');
@@ -79,11 +84,14 @@ function startup({id}) {
           menuType: 'menuitem',
           l10nID: 'pdfsandwich-open-pdf',
           onShowing: (_event, context) => context.setVisible(eligible(context.items)),
-          onCommand: (_event, context) => void openAttachment(context.items)
+          onCommand: (_event, context) => openAttachment(context.items)
         }]
       });
     }
-    for (const window of Zotero.getMainWindows()) addWindow(window);
+    for (const window of Zotero.getMainWindows()) {
+      if (registeredMenu && windowMenus.get(window)) removeWindow(window);
+      addWindow(window);
+    }
   }).catch(error => Zotero.logError(error));
 }
 function onMainWindowLoad({window}) { addWindow(window); }

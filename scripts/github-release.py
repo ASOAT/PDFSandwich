@@ -82,6 +82,16 @@ def main():
         with zipfile.ZipFile(directory/f'PDFSandwich-{options.version}-source.zip') as source:
             manifest=json.loads(source.read(f'PDFSandwich-{options.version}/dependency-sources/manifest.json'))
             if manifest['projectCommit']!=commit:raise RuntimeError('Source bundle is stale')
+        with zipfile.ZipFile(directory/f'PDFSandwich-Zotero-{options.version}.xpi') as xpi:
+            plugin=json.loads(xpi.read('manifest.json'))
+        identity=plugin['applications']['zotero']
+        feed=json.loads((ROOT/'docs/zotero-updates.json').read_text(encoding='utf-8'))
+        entry=feed['addons'][identity['id']]['updates'][0]
+        xpi_name=f'PDFSandwich-Zotero-{options.version}.xpi'
+        if (entry['version']!=options.version or plugin['version']!=options.version
+                or entry['update_hash']!='sha256:'+sums[xpi_name]
+                or entry['update_link']!=f'https://github.com/ASOAT/PDFSandwich/releases/download/{tag}/{xpi_name}'):
+            raise RuntimeError('Zotero update manifest does not match the packaged plugin')
         if not release:
             release=api(REPO+'/releases',{'tag_name':tag,'target_commitish':'main','name':f'PDFSandwich {options.version}',
                                          'body':notes,'draft':True,'prerelease':False})
@@ -110,8 +120,9 @@ def main():
                 print(json.dumps({'uploaded':name,'bytes':asset['size']}),flush=True)
             finally:connection.close()
         # Upload all installer, blockmap, and channel files before publishing the draft.
-        repo=api(REPO,{'visibility':'public','homepage':'https://asoat.github.io/PDFSandwich/',
-                       'description':'Windows bilingual PDF reader with offline translation, preserved formulas and synchronized annotations.'},'PATCH')
+        if repo['private']:
+            repo=api(REPO,{'visibility':'public','homepage':'https://asoat.github.io/PDFSandwich/',
+                           'description':'Windows bilingual PDF reader with offline translation, preserved formulas and synchronized annotations.'},'PATCH')
         release=api(REPO+f"/releases/{release['id']}",{'draft':False,'body':notes,'make_latest':'true'},'PATCH')
         try:pages=api(REPO+'/pages')
         except urllib.error.HTTPError as error:

@@ -1,3 +1,4 @@
+import {captureWindow} from './capture-window.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -9,6 +10,7 @@ await fs.symlink(path.resolve('local-data/models'),path.join(data,'models'),'jun
 const file=path.join(data,'Learning from data.pdf');
 await fs.copyFile('tmp/pdfs/release-sample.pdf',file);
 const launchFlags=['--disable-features=CalculateNativeWinOcclusion','--disable-renderer-backgrounding'];
+if(process.env.PDFSANDWICH_TEST_HIDDEN)launchFlags.push('--disable-gpu');
 const app=await electron.launch({...(exe?{executablePath:path.resolve(exe),args:launchFlags}:{args:['.',...launchFlags]}),cwd:root,
   env:{...process.env,PDFSANDWICH_DATA_DIR:data},timeout:60000});
 let page;
@@ -63,12 +65,12 @@ try {
   const samplePixels=()=>page.evaluate(()=>[...document.querySelectorAll('.pdf-surface canvas')].map(c=>{const data=c.getContext('2d').getImageData(10,10,1,1).data;return [...data];}));
   const light=await samplePixels();assert.ok(light.every(p=>p[0]>240&&p[1]>240&&p[2]>240));
   const target=exe?'test-results':'docs';
-  await page.screenshot({path:`${target}/reader-light.png`});
+  await captureWindow(app,page,`${target}/reader-light.png`);
   await page.getByRole('button',{name:'切换深色主题',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('.page-rendering'));
   const dark=await samplePixels();assert.ok(dark.every(p=>p[0]<35&&p[1]<35&&p[2]<35));
   assert.ok(await page.locator('.mark-layer [data-mark-id]').count()>=6);
-  await page.screenshot({path:`${target}/reader-dark.png`});
+  await captureWindow(app,page,`${target}/reader-dark.png`);
   const report={packaged:Boolean(exe),seconds,light,dark,bilingualExcerpt:true,bidirectionalMarks:true,noteTextShared:true,retranslateRestored:true,saveReopen:true,errors,translated:s.doc.translations[0].path};
   await fs.writeFile(`test-results/release-ui${exe?'-packaged':''}.json`,JSON.stringify(report,null,2));
   assert.deepEqual(errors,[]);console.log(JSON.stringify(report));

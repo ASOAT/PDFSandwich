@@ -6,7 +6,7 @@ const metadata = require('./metadata.cjs');
 const { FormulaRecognizer } = require('./formula.cjs');
 const { fromNoteDocumentId } = require('./zotero.cjs');
 
-function createResearch({app, BrowserWindow, dialog, shell, clipboard, ClipboardItem, nativeImage, root, userDir, library, getDoc, getWindow, python, separatePython, openDocument, openZotero, emit}) {
+function createResearch({app, hiddenTest = false, BrowserWindow, dialog, shell, clipboard, ClipboardItem, nativeImage, root, userDir, library, getDoc, getWindow, python, separatePython, openDocument, openZotero, emit}) {
   const windows = new Set(), assets = new Map(), clips = new Map();
   const formulas = new FormulaRecognizer(async args=>{try{return await separatePython('formula_recognize',args);}finally{await fs.promises.unlink(args.image).catch(()=>{});}});
   const flushRequests=new Map();
@@ -115,7 +115,7 @@ function createResearch({app, BrowserWindow, dialog, shell, clipboard, Clipboard
     },
     notesPopout:async({id})=>{
       store().get(id);const existing=[...windows].find(w=>w.noteId===id);if(existing){existing.focus();return true;}
-      const window=new BrowserWindow({width:700,height:820,minWidth:430,minHeight:400,title:'PDFSandwich · 笔记',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,spellcheck:false}});
+      const window=new BrowserWindow({show:!hiddenTest,width:700,height:820,minWidth:430,minHeight:400,title:'PDFSandwich · 笔记',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,spellcheck:false}});
       window.noteId=id;windows.add(window);window.on('closed',()=>windows.delete(window));
       let canClose=false;window.on('close',event=>{if(canClose)return;event.preventDefault();void flushEditors([window]).then(ok=>{if(ok){canClose=true;window.close();}});});
       window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',e=>e.preventDefault());

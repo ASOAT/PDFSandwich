@@ -59,6 +59,125 @@ test('Zotero reports disabled access and switched instances',async()=>{
   }
 });
 
+function catalogFixture() {
+  const calls=[];
+  const fixture={calls,version:1,title:'Introduction',status:200};
+  fixture.request=async (route,{serverId})=>{
+    calls.push(route);
+    const headers={'zotero-server-id':serverId,'last-modified-version':String(fixture.version)};
+    if (fixture.version===undefined) delete headers['last-modified-version'];
+    const rows=route.includes('itemType=attachment') ? [attachment] :
+      route.includes('/collections') ? [] : [{...parent,data:{...parent.data,title:fixture.title,abstractNote:'not for the catalog'}}];
+    return response(rows,fixture.status,headers);
+  };
+  return fixture;
+}
+
+test('Zotero reuses only the matching instance and library version, including after restart',async t=>{
+  const cacheDir=await fs.mkdtemp(path.join(os.tmpdir(),'pdfsandwich-catalog-'));
+  t.after(()=>fs.rm(cacheDir,{recursive:true,force:true}));
+  const fixture=catalogFixture(), options={cacheDir,request:fixture.request};
+  const first=new ZoteroClient(options), ref={library:'users/0',serverId:'instance1'};
+  const [a,b]=await Promise.all([first.snapshot(ref),first.snapshot(ref)]);
+  assert.equal(a,b);
+  assert.equal(fixture.calls.length,3);
+  assert.equal(a.documents[0].title,'Introduction');
+  assert.equal(a.documents[0].abstract,undefined);
+  const restarted=new ZoteroClient(options);
+  fixture.calls.length=0;
+  assert.deepEqual(await restarted.snapshot(ref),a);
+  assert.deepEqual(fixture.calls,['users/0/collections?limit=1']);
+  fixture.version=2;fixture.title='Revision';
+  assert.equal((await restarted.snapshot(ref)).documents[0].title,'Revision');
+  fixture.title='Group';
+  assert.equal((await restarted.snapshot({...ref,library:'groups/9'})).documents[0].title,'Group');
+  fixture.title='Other instance';
+  assert.equal((await restarted.snapshot({...ref,serverId:'instance2'})).documents[0].title,'Other instance');
+  assert.equal((await restarted.snapshot(ref)).documents[0].title,'Revision');
+  fixture.title='Manual';
+  assert.equal((await restarted.snapshot({...ref,force:true})).documents[0].title,'Manual');
+  fixture.status=403;
+  await assert.rejects(restarted.snapshot(ref),/高级/);
+  fixture.status=412;
+  await assert.rejects(restarted.snapshot(ref),/切换文库/);
+  fixture.status=200;
+  assert.equal((await restarted.snapshot(ref)).documents[0].title,'Manual');
+});
+
+test('returning to an unchanged 10,000-PDF catalog skips attachment and parent pages',async()=>{
+  const attachments=Array.from({length:10000},(_,i)=>{
+    const suffix=String(i).padStart(7,'0');
+    return {key:'A'+suffix,data:{...attachment.data,parentItem:'B'+suffix}};
+  });
+  const calls=[];
+  const client=new ZoteroClient({request:async route=>{
+    calls.push(route);
+    const params=new URL(route,'http://localhost').searchParams;
+    const start=Number(params.get('start'));
+    const rows=params.has('itemType') ? attachments.slice(start,start+Number(params.get('limit'))) :
+      params.has('itemKey') ? params.get('itemKey').split(',').map(key=>({key,data:{title:key}})) : [];
+    return response(rows,200,{'zotero-server-id':'test','last-modified-version':'3'});
+  }});
+  const ref={library:'users/0',serverId:'test'};
+  const catalog=await client.snapshot(ref);
+  assert.equal(catalog.documents.length,10000);
+  assert.equal(catalog.documents.at(-1).title,'B0009999');
+  calls.length=0;
+  assert.equal(await client.snapshot(ref),catalog);
+  assert.deepEqual(calls,['users/0/collections?limit=1']);
+});
+
+test('Zotero handles a damaged catalog, version rollback and older local APIs',async t=>{
+  const cacheDir=await fs.mkdtemp(path.join(os.tmpdir(),'pdfsandwich-catalog-'));
+  t.after(()=>fs.rm(cacheDir,{recursive:true,force:true}));
+  const fixture=catalogFixture(), options={cacheDir,request:fixture.request};
+  const ref={library:'users/0',serverId:'instance1'};
+  await new ZoteroClient(options).snapshot(ref);
+  const [file]=await fs.readdir(cacheDir);
+  await fs.writeFile(path.join(cacheDir,file),'{');
+  fixture.title='Recovered';
+  const client=new ZoteroClient(options);
+  assert.equal((await client.snapshot(ref)).documents[0].title,'Recovered');
+  fixture.version=0;fixture.title='Restored';
+  assert.equal((await client.snapshot(ref)).documents[0].title,'Restored');
+  fixture.version=undefined;fixture.title='Session';
+  await client.snapshot(ref);
+  fixture.title='New';
+  assert.equal((await client.snapshot(ref)).documents[0].title,'Session');
+  assert.equal((await client.snapshot({...ref,force:true})).documents[0].title,'New');
+  assert.equal((await new ZoteroClient(options).snapshot(ref)).documents[0].title,'New');
+});
+
+test('Zotero manifest and public update feed specify matching compatibility and release assets',async()=>{
+  const manifest=require('../zotero-plugin/manifest.json');
+  const {zotero}=manifest.applications;
+  assert.equal(zotero.update_url,'https://asoat.github.io/PDFSandwich/zotero-updates.json');
+  const [entry]=require('../docs/zotero-updates.json').addons[zotero.id].updates;
+  assert.equal(entry.version,manifest.version);
+  assert.equal(entry.version,require('../package.json').version);
+  assert.equal(entry.update_link,`https://github.com/ASOAT/PDFSandwich/releases/download/v${entry.version}/PDFSandwich-Zotero-${entry.version}.xpi`);
+  assert.match(entry.update_hash,/^sha256:[a-f0-9]{64}$/);
+  assert.equal(entry.applications.zotero.strict_max_version,zotero.strict_max_version);
+  assert.equal(entry.applications.zotero.strict_min_version,zotero.strict_min_version);
+});
+
+test('Zotero menu skips missing files and binds group links to the current instance',async()=>{
+  const urls=[],alerts=[];
+  let enabled=true;
+  const Zotero={Prefs:{get:()=>enabled},Libraries:{userLibraryID:1},Groups:{getByLibraryID:()=>({id:34})},
+    Server:{LocalAPI:{getServerID:()=>'my-server'}},launchURL:u=>urls.push(u),getMainWindow:()=>null,
+    logError(){},alert:(_window,_title,message)=>alerts.push(message)};
+  const context=vm.createContext({Zotero});
+  vm.runInContext(await fs.readFile(path.join(__dirname,'../zotero-plugin/bootstrap.js'),'utf8'),context);
+  const pdf={isPDFAttachment:()=>true,libraryID:2,key:'ABC12345',getFilePathAsync:async()=>'/fixture.pdf'};
+  const article={isPDFAttachment:()=>false,isRegularItem:()=>true,
+    getBestAttachments:async()=>[{...pdf,getFilePathAsync:async()=>false},pdf]};
+  await context.openAttachment([article]);
+  assert.deepEqual(parseLink(urls[0]),{library:'groups/34',serverId:'my-server',key:pdf.key});
+  enabled=false;await context.openAttachment([pdf]);assert.match(alerts[0],/高级/);
+  assert.equal(urls.length,1);
+});
+
 test('reading-session cleanup only removes disposable sessions and recovers interrupted runs',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'pdfsandwich-session-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));

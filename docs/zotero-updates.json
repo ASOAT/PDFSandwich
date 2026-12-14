@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "zotero@pdfsandwich.app": {
+      "updates": [
+        {
+          "version": "0.6.16",
+          "update_link": "https://github.com/ASOAT/PDFSandwich/releases/download/v0.6.16/PDFSandwich-Zotero-0.6.16.xpi",
+          "update_hash": "sha256:c971fec142b4161d870de4bd46063c13bd7aed0399ec9d903914df06aa73ef58",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "7.0",
+              "strict_max_version": "11.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

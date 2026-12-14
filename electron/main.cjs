@@ -34,7 +34,7 @@ let readingDirection=1;
 let opening = Promise.resolve(), switchingDocument = false, readingSession = null;
 const userDir = () => app.getPath('userData');
 const sessions = new ReadingSessions(userDir());
-const zotero = new ZoteroClient();
+const zotero = new ZoteroClient({cacheDir:path.join(userDir(),'zotero-catalogs')});
 const docDir = () => path.join(userDir(), doc.zotero ? 'zotero-documents' : 'documents', doc.id);
 const draftPath = () => path.join(docDir(), 'draft.json');
 const stageLabels = {'Parse PDF and Create Intermediate Representation':'读取页面文字与图形','DetectScannedFile':'检查文字层','Parse Page Layout':'识别页面布局','Parse Paragraphs':'整理正文段落','Parse Formulas and Styles':'保留公式与样式','Translate Paragraphs':'在翻译引擎中处理正文','Typesetting':'排版中文正文','Add Fonts':'准备中文字体','Generate drawing instructions':'生成中文页面','Subset font':'整理页面字体','Save PDF':'保存中文 PDF'};
@@ -353,7 +353,13 @@ const actions = {
     return result;
   },
   zoteroLibraries: () => zotero.libraries(),
-  zoteroSnapshot: args => zotero.snapshot(args),
+  zoteroSnapshot: async args => {
+    const snapshot=await zotero.snapshot(args);
+    // Do not serialize thousands of unchanged rows across IPC on every return.
+    if (!args.force && snapshot.serverId && snapshot.serverId===args.serverId &&
+        snapshot.version && snapshot.version===args.knownVersion) return null;
+    return snapshot;
+  },
   zoteroOpen: args => openZotero(args),
   save,
   page: ({ page, fraction = 0, zoom, documentUrl }) => {
@@ -569,10 +575,13 @@ app.whenReady().then(() => {
       return new Response(Readable.toWeb(fs.createReadStream(file, { start: range.start, end: range.end })), { status: range.partial ? 206 : 200, headers });
     } catch { return new Response('File unavailable', { status: 404 }); }
   });
-  win = new BrowserWindow({ width: 1480, height: 960, minWidth: 1000, minHeight: 650, backgroundColor: '#f4f3ef', title: 'PDFSandwich', icon: path.join(root, 'dist', 'icon.png'), autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false } });
-  research=createResearch({app,BrowserWindow,dialog,shell,clipboard,ClipboardItem,nativeImage,root,userDir,library,getDoc:()=>doc,getWindow:()=>win,python,separatePython,openDocument,openZotero,emit});
+  // Only isolated test profiles may run the reader without a desktop window.
+  const hiddenTest = Boolean(process.env.PDFSANDWICH_DATA_DIR) && process.env.PDFSANDWICH_TEST_HIDDEN === '1';
+  win = new BrowserWindow({ show: !hiddenTest, width: 1480, height: 960, minWidth: 1000, minHeight: 650, backgroundColor: '#f4f3ef', title: 'PDFSandwich', icon: path.join(root, 'dist', 'icon.png'), autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false } });
+  research=createResearch({app,hiddenTest,BrowserWindow,dialog,shell,clipboard,ClipboardItem,nativeImage,root,userDir,library,getDoc:()=>doc,getWindow:()=>win,python,separatePython,openDocument,openZotero,emit});
   Object.assign(actions,research.actions);
   app.once('will-quit',()=>research.dispose());
+  if (hiddenTest) win.webContents.setBackgroundThrottling(false);
   if(app.isPackaged&&!process.env.PDFSANDWICH_DATA_DIR)app.setAsDefaultProtocolClient('pdfsandwich');
   const updateConfig = readJson(path.join(userDir(), 'updates.json'), {});
   const updateLibrary = app.isPackaged && process.platform === 'win32' ? require('electron-updater') : null;

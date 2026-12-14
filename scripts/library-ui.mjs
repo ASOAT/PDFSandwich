@@ -1,3 +1,4 @@
+import {captureWindow} from './capture-window.mjs';
 import {_electron as electron} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -10,7 +11,8 @@ await fs.writeFile(path.join(profile,'updates.json'),JSON.stringify({autoCheck:f
 await fs.writeFile(path.join(profile,'settings.json'),JSON.stringify({provider:'local',autoTranslate:false,saveTranslation:false}));
 const originals=await Promise.all([1,2,3].map(i=>fs.readFile(path.join(sourceFolder,`example-${i}.pdf`))));
 const exe=process.env.PDFSANDWICH_TEST_EXE;let app,page;const errors=[];
-async function launch(){app=await electron.launch({...(exe?{executablePath:path.resolve(exe)}:{args:['.']}),cwd:root,env:{...process.env,PDFSANDWICH_DATA_DIR:profile},timeout:60000});page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));await page.getByRole('heading',{name:'全部文献'}).waitFor();await page.getByRole('button',{name:'列表视图',exact:true}).click();}
+const flags=process.env.PDFSANDWICH_TEST_HIDDEN?['--disable-gpu']:[];
+async function launch(){app=await electron.launch({...(exe?{executablePath:path.resolve(exe),args:flags}:{args:['.',...flags]}),cwd:root,env:{...process.env,PDFSANDWICH_DATA_DIR:profile},timeout:60000});page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));await page.getByRole('heading',{name:'全部文献'}).waitFor();await page.getByRole('button',{name:'列表视图',exact:true}).click();}
 const call=(action,args)=>page.evaluate(({action,args})=>window.pdfsandwich.call(action,args),{action,args});
 async function until(check){const end=Date.now()+40000;while(Date.now()<end){const s=await call('state');if(check(s))return s;await new Promise(resolve=>setTimeout(resolve,100));}throw Error('State timeout');}
 const checkPdf=file=>JSON.parse(execFileSync(path.join(root,'.venv/Scripts/python.exe'),['-c','import json,pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(json.dumps({"pages":[p.get_text() for p in d],"annotations":[len(list(p.annots() or [])) for p in d]},ensure_ascii=True))',file],{encoding:'utf8'}));
@@ -27,12 +29,54 @@ try{
  await page.getByRole('textbox',{name:'文献年份'}).fill('2026');await page.getByRole('textbox',{name:'文献年份'}).press('Tab');await page.waitForFunction(()=>document.querySelector('.library-table tr.selected .year-column')?.textContent==='2026');
  await page.getByRole('textbox',{name:'添加标签',exact:true}).fill('待读');await page.getByRole('textbox',{name:'添加标签',exact:true}).press('Enter');await page.waitForFunction(()=>[...document.querySelectorAll('.library-table tr.selected .small-tag')].some(node=>node.textContent==='待读'));
  await page.getByRole('checkbox',{name:'分类 最优控制',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-label="分类 最优控制"]')?.checked);
+ // One document in both parent and child must still count once.
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const group=name=>page.locator('.collection-name').filter({hasText:name});
+ await page.getByRole('checkbox',{name:'分类 计算机与机器人',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('[aria-label="分类 计算机与机器人"]')?.checked);
+ assert.equal(await group('计算机与机器人').locator('small').innerText(),'1');
+ await group('最优控制').click();
+ await button('折叠 计算机与机器人').press('Space');
+ await button('展开 计算机与机器人').waitFor();
+ assert.equal(await group('最优控制').count(),0);
+ assert.equal(await page.locator('.library-title h1').textContent(),'最优控制');
+ assert.equal(await page.locator('.library-table tbody tr').count(),1);
+ await button('全部展开').click();
+ await group('最优控制').waitFor();
+ await button('全部折叠').click();
+ await button('收起文库侧栏').click();
+ await button('收起文献详情').click();
+ assert.equal(await page.locator('.library-main').evaluate(n=>n.clientWidth===innerWidth),true);
+ await page.reload();
+ await button('展开文库侧栏').click();
+ await button('显示文献详情').click();
+ await button('展开 计算机与机器人').waitFor();
+ await button('在 计算机与机器人 下新建子分类').click();
+ await page.getByLabel('分类名称').fill('新课题');
+ await button('保存分类').click();
+ await group('新课题').waitFor();
+ await button('编辑分类 新课题').click();
+ await button('删除分类').click();
+ await button('确认移除').click();
+ await group('新课题').waitFor({state:'detached'});
+ await page.keyboard.press('Control+f');
+ assert.ok(await page.getByLabel('搜索文献库').evaluate(n=>n===document.activeElement));
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1000,650));
+ await button('封面网格视图').click();
+ await page.locator('.library-cover img').first().waitFor();
+ const overflow=await page.locator('.library-navigation,.library-search-row,.library-heading,.library-main,.library-details,.library-grid').evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className));
+ assert.deepEqual(overflow,[]);
+ await button('列表视图').click();
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1464,921));
  await page.getByRole('checkbox',{name:'选择全部文献'}).check();await page.getByRole('textbox',{name:'批量标签'}).fill('阅读计划');await page.getByRole('button',{name:'添加标签',exact:true}).click();
  await page.getByRole('textbox',{name:'搜索文献库'}).fill('Control 待读');await page.getByRole('row',{name:'文献 Optimal Control Notes',exact:true}).waitFor();assert.equal(await page.locator('.library-table tbody tr').count(),1);
  await page.getByRole('button',{name:'清除搜索'}).click();await page.getByRole('row',{name:'文献 Optimal Control Notes',exact:true}).click();
- await page.screenshot({path:'test-results/library-light.png'});await page.getByRole('button',{name:'切换深色主题'}).click();await page.screenshot({path:'test-results/library-dark.png'});await page.getByRole('button',{name:'切换浅色主题'}).click();
+ await captureWindow(app,page,'test-results/library-light.png');await page.getByRole('button',{name:'切换深色主题'}).click();await captureWindow(app,page,'test-results/library-dark.png');await page.getByRole('button',{name:'切换浅色主题'}).click();
  await page.getByRole('button',{name:'打开阅读',exact:true}).click();await page.getByRole('textbox',{name:'当前页码'}).waitFor();
- let state=await call('state');const draftFile=path.join(profile,'documents',state.doc.id,'draft.json');let draft=JSON.parse(await fs.readFile(draftFile,'utf8'));
+ let state=await call('state');const draftFile=path.join(profile,'documents',state.doc.id,'draft.json');
+ // Flush pending reading-position writes before seeding the cached translation.
+ await call('closeDocument');
+ let draft=JSON.parse(await fs.readFile(draftFile,'utf8'));
  draft.translations={0:{path:path.join(sourceFolder,'translated-page.pdf'),status:'ready',qualityVersion:7}};await fs.writeFile(draftFile,JSON.stringify(draft));
  const collision=managed.path.replace(/\.pdf$/i,'.zh.pdf');await fs.writeFile(collision,'Existing user file');
  await call('libraryOpen',{id});await page.getByRole('button',{name:'翻译与应用设置'}).click();await page.getByRole('checkbox',{name:/自动保存中文 PDF/}).check();await page.getByRole('button',{name:'保存设置',exact:true}).click();
@@ -40,12 +84,21 @@ try{
  let pdf=checkPdf(output);assert.equal(pdf.pages.length,3);assert.ok(pdf.pages[0].includes('最优控制笔记'));assert.ok(pdf.pages[1].includes('Original page 2'));
  const stamp=state.doc.autoSave.updatedAt;await call('annotate',{item:{id:'library-note',kind:'note',page:1,color:'#edba39',content:'Library test note',origin:'en',en:{rects:[[55,180,70,195]]},accuracy:'position'}});state=await until(s=>s.doc.autoSave?.status==='saved'&&s.doc.autoSave.updatedAt>stamp);assert.equal(checkPdf(output).annotations[1],1);
  await call('save');await page.getByRole('textbox',{name:'当前页码'}).fill('2');await page.getByRole('textbox',{name:'当前页码'}).press('Enter');await until(s=>s.doc.currentPage===1);
- await page.getByRole('button',{name:'文献库',exact:true}).click();await page.getByRole('row',{name:'文献 Optimal Control Notes',exact:true}).dblclick();await until(s=>s.doc.currentPage===1);
- await app.evaluate(({app})=>app.exit(0));draft=JSON.parse(await fs.readFile(draftFile,'utf8'));draft.translations[1]={path:path.join(sourceFolder,'translated-page.pdf'),status:'ready',qualityVersion:7};await fs.writeFile(draftFile,JSON.stringify(draft));await launch();await call('libraryOpen',{id});await call('translationSaveRetry');pdf=checkPdf(output);assert.ok(pdf.pages[1].includes('最优控制笔记'));
+ const previousUrl=(await call('state')).doc.sourceUrl;
+ await button('文献库').click();
+ await page.getByRole('row',{name:'文献 Optimal Control Notes',exact:true}).dblclick();
+ await until(s=>s.doc && s.doc.sourceUrl!==previousUrl && s.doc.currentPage===1);
+ await call('closeDocument');
+ await app.close();
+ draft=JSON.parse(await fs.readFile(draftFile,'utf8'));
+ draft.translations[1]={path:path.join(sourceFolder,'translated-page.pdf'),status:'ready',qualityVersion:7};
+ await fs.writeFile(draftFile,JSON.stringify(draft));
+ await launch();await call('libraryOpen',{id});await call('translationSaveRetry');
+ pdf=checkPdf(output);assert.ok(pdf.pages[1].includes('最优控制笔记'));
  await fs.appendFile(output,'\n% External edit');await call('translationSaveRetry');state=await until(s=>s.doc.autoSave?.status==='error');assert.match(state.doc.autoSave.error,/其他程序修改/);
  await page.getByRole('button',{name:'另存副本',exact:true}).click();state=await until(s=>s.doc.autoSave?.status==='saved');assert.notEqual(state.doc.autoSave.path,output);assert.ok((await fs.readFile(output,'utf8')).endsWith('% External edit'));
  const savedPath=state.doc.autoSave.path;await call('settings',{...state.settings,saveTranslation:false});const before=await fs.stat(savedPath);await call('editAnnotation',{id:'library-note',content:'Changed while autosave disabled'});await call('translationSaveRetry');assert.equal((await fs.stat(savedPath)).mtimeMs,before.mtimeMs);await call('save');
  await app.evaluate(({app})=>app.exit(0));await launch();const reopened=await call('libraryState');assert.equal(reopened.documents.length,3);assert.equal(reopened.collections.length,2);assert.ok(reopened.documents.every(item=>item.tags.includes('阅读计划')));assert.equal(reopened.documents.find(item=>item.id===id).year,'2026');
  for(let i=0;i<3;i++)assert.deepEqual(await fs.readFile(path.join(sourceFolder,`example-${i+1}.pdf`)),originals[i]);
  assert.deepEqual(errors,[]);const report={packaged:!!exe,profile,importCopies:true,deduplicated:true,nestedCollections:true,batchTags:true,search:true,metadataSurvivesRestart:true,automaticPartialTranslation:true,annotationsSaved:true,externalFilesPreserved:true,disableAutosave:true,originalsUnchanged:true,errors};await fs.writeFile('test-results/library-ui.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));
-}catch(error){await page?.screenshot({path:'test-results/library-failure.png'}).catch(()=>{});throw error;}finally{await app?.evaluate(({app})=>app.exit(0)).catch(()=>{});}
+}catch(error){if(page)await captureWindow(app,page,'test-results/library-failure.png').catch(()=>{});throw error;}finally{await app?.evaluate(({app})=>app.exit(0)).catch(()=>{});}

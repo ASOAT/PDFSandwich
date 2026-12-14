@@ -2,6 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { fileURLToPath } = require('node:url');
 const KEY = /^[A-Z0-9]{8}$/;
 function libraryPath(value = 'users/0') {
@@ -54,7 +55,12 @@ function describe(attachment,parent) {
     doi:data.DOI||'',abstract:data.abstractNote||'',journal:data.publicationTitle||'',url:data.url||''};
 }
 class ZoteroClient {
-  constructor({request=requestLocal}={}) {this.request=request;}
+  constructor({request=requestLocal,cacheDir}={}) {
+    this.request=request;
+    this.cacheDir=cacheDir;
+    this.pending=new Map();
+    this.snapshots=new Map();
+  }
   async read(route,serverId,allowRedirect=false) {
     let response;
     try {response=await this.request(route,{serverId});}
@@ -68,18 +74,25 @@ class ZoteroClient {
   }
   async json(route,serverId) {
     const response=await this.read(route,serverId);
-    try {return {data:JSON.parse(response.text),serverId:response.headers['zotero-server-id']||serverId};}
+    const instance=response.headers['zotero-server-id'];
+    if (serverId && instance && instance!==serverId) throw new Error('Zotero 已切换文库实例，请刷新列表后重新打开。');
+    const version=response.headers['last-modified-version'];
+    try {return {data:JSON.parse(response.text),serverId:instance||serverId,
+      version:/^\d+$/.test(version) ? String(version) : undefined};}
     catch {throw new Error('Zotero 返回了无法读取的数据。');}
   }
   async list(route,serverId) {
     const result=[],seen=new Set();
+    let version;
     for(let start=0;start<1000000;start+=100){
       const response=await this.json(`${route}${route.includes('?')?'&':'?'}limit=100&start=${start}`,serverId);
       serverId=response.serverId;
+      // Anchor at the first page so an edit during pagination invalidates the next read.
+      if(start===0)version=response.version;
       if(!Array.isArray(response.data))throw new Error('Zotero 列表格式无效。');
       let added=0;
       for(const item of response.data){const key=item.key??item.id;if(!seen.has(key)){seen.add(key);result.push(item);added++;}}
-      if(response.data.length<100)return {data:result,serverId};
+      if(response.data.length<100)return {data:result,serverId,version};
       if(!added)throw new Error('Zotero 分页未前进，请刷新后重试。');
     }
     throw new Error('Zotero 文库过大，请按分类读取。');
@@ -88,14 +101,67 @@ class ZoteroClient {
     const {data,serverId}=await this.list('users/0/groups');
     return {serverId,libraries:[{id:'users/0',name:'我的文库'},...data.map(g=>({id:`groups/${g.id}`,name:g.data?.name||g.name||`群组 ${g.id}`}))]};
   }
-  async snapshot(value) {
-    const library=libraryPath(value.library);
-    const attachments=await this.list(`${library}/items?itemType=attachment`,value.serverId);
+  async snapshot({library:selection,serverId,force=false}) {
+    const library=libraryPath(selection);
+    if(serverId!==undefined && (typeof serverId!=='string'||!(/^[\w-]{1,128}$/).test(serverId))) throw new Error('无效 Zotero 实例。');
+    const key=JSON.stringify([serverId,library]);
+    // A quick round trip to the reader can overlap the initial import.
+    const previous=this.pending.get(key);
+    if(previous && (!force || previous.force))return previous.promise;
+    const job={force};
+    job.promise=(async()=>{
+      if(previous)await previous.promise.catch(()=>{});
+      return this.loadCatalog(key,library,serverId,force);
+    })().finally(()=>{if(this.pending.get(key)===job)this.pending.delete(key);});
+    this.pending.set(key,job);
+    return job.promise;
+  }
+  async loadCatalog(key,library,serverId,force) {
+    // Older local APIs without a stable instance ID can only use session memory.
+    const file=serverId && this.cacheDir && path.join(this.cacheDir,createHash('sha256').update(key).digest('hex')+'.json');
+    let cached=this.snapshots.get(key);
+    if (!force && !cached && file) {
+      try {
+        const saved=JSON.parse(await fs.readFile(file,'utf8'));
+        if (saved.schema===1 && saved.library===library && saved.serverId===serverId && saved.version &&
+            Array.isArray(saved.collections) && saved.collections.every(c=>c && typeof c.id==='string' && typeof c.name==='string') &&
+            Array.isArray(saved.documents) && saved.documents.every(d=>d && KEY.test(d.key) && Array.isArray(d.collections) && Array.isArray(d.tags))) {
+          cached=saved;
+        }
+      } catch { /* Missing or incomplete cache. Read from Zotero. */ }
+    }
+    if (!force && cached) {
+      // Multi-object responses (including an empty collection list) carry the
+      // version of the entire library. Never use a single item's version.
+      const probe=await this.json(`${library}/collections?limit=1`,serverId);
+      if(probe.serverId===cached.serverId && probe.version===cached.version) {
+        this.snapshots.set(key,cached);
+        return cached;
+      }
+    }
+    const fresh=await this.readCatalog(library,serverId);
+    this.snapshots.set(key,fresh);
+    if(file && fresh.version && fresh.serverId===serverId) {
+      try {
+        await fs.mkdir(this.cacheDir,{recursive:true});
+        await fs.writeFile(file+'.tmp',JSON.stringify(fresh));
+        await fs.rename(file+'.tmp',file);
+      } catch { /* A read-only cache directory must not prevent browsing. */ }
+    }
+    return fresh;
+  }
+  async readCatalog(library,instance) {
+    const attachments=await this.list(`${library}/items?itemType=attachment`,instance);
     const serverId=attachments.serverId;
     const pdfs=attachments.data.filter(isPDF),keys=[...new Set(pdfs.map(a=>a.data.parentItem).filter(k=>KEY.test(k)))],parents=new Map();
     const {data:collections}=await this.list(`${library}/collections`,serverId);
     for(let i=0;i<keys.length;i+=50){const {data}=await this.json(`${library}/items/top?itemKey=${keys.slice(i,i+50).join(',')}`,serverId);if(!Array.isArray(data))throw new Error('Zotero 元数据格式无效。');for(const p of data)parents.set(p.key,p);}
-    return {library,serverId,collections:collections.map(c=>({id:c.key,name:c.data.name,parentId:c.data.parentCollection||null})),documents:pdfs.map(a=>describe(a,parents.get(a.data.parentItem)))};
+    const documents=pdfs.map(a=>{
+      const {key,title,authors,year,filename,tags,collections}=describe(a,parents.get(a.data.parentItem));
+      return {key,title,authors,year,filename,tags,collections};
+    });
+    return {schema:1,library,serverId,version:attachments.version,
+      collections:collections.map(c=>({id:c.key,name:c.data.name,parentId:c.data.parentCollection||null})),documents};
   }
   async resolve(value) {
     const ref=reference(value),base=`${ref.library}/items/${ref.key}`;
